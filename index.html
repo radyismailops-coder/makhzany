@@ -45,9 +45,29 @@ label{font-size:13px;color:var(--mut);display:block;margin:10px 0 4px}
 .tag{display:inline-block;background:#e7f2ea;color:var(--g);border-radius:12px;padding:2px 9px;font-size:12px}
 .tag.warn{background:#fdecec;color:var(--red)}
 .mut{color:var(--mut);font-size:13px}.empty{padding:26px;text-align:center;color:var(--mut)}
-@media print{header,nav,.noprint{display:none!important}body{background:#fff}main{padding:0}}
-#printArea{display:none}
-@media print{#printArea{display:block}#app{display:none}}
+#printArea{display:none;color:#111;font-size:14px}
+#printArea .p-head{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid var(--g);padding-bottom:10px;margin-bottom:8px}
+#printArea .p-brand{font-size:25px;font-weight:800;color:var(--g);line-height:1.2}
+#printArea .p-sub{color:#555;font-size:12px}
+#printArea .p-title{text-align:center;font-size:21px;font-weight:800;margin:10px 0 14px}
+#printArea table{border:1px solid #999;border-radius:0;margin-bottom:12px}
+#printArea th{background:#e8f1ec;border:1px solid #a9bdb2;padding:7px 9px;font-size:13px}
+#printArea td{border:1px solid #c4d2c9;padding:7px 9px;font-size:13.5px}
+#printArea .num{white-space:nowrap;font-variant-numeric:tabular-nums}
+#printArea .p-totals{width:58%;margin:6px auto 0 0}
+#printArea .p-totals td{font-size:14px}
+#printArea .p-final{background:#e8f1ec;font-weight:800;font-size:15px}
+#printArea .p-sign{display:flex;justify-content:space-between;gap:30px;margin-top:52px;font-size:14px}
+#printArea .p-foot{margin-top:22px;text-align:center;color:#888;font-size:11px;border-top:1px solid #ccc;padding-top:7px}
+@media print{
+@page{size:A4;margin:12mm}
+html,body{margin:0!important;padding:0!important;background:#fff!important}
+#app,.modal,header,nav,.noprint{display:none!important}
+#printArea{display:block!important}
+*{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#printArea thead{display:table-header-group}
+#printArea tr{break-inside:avoid}
+}
 </style>
 </head>
 <body>
@@ -67,7 +87,7 @@ function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.branch
   items:[],stock:{},parties:[],docs:[],payments:[],seq:{sale:1,purchase:1,ret:1,transfer:1,note:1}};}
 function save(){localStorage.setItem(KEY,JSON.stringify(S))}
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const fmt=n=>(+n||0).toLocaleString('ar-EG');
+const fmt=n=>(+n||0).toLocaleString('en-US',{maximumFractionDigits:2});
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
 const branch=id=>S.branches.find(b=>b.id===id)?.name||'—';
 const item=id=>S.items.find(i=>i.id===id);
@@ -153,7 +173,8 @@ function vDocs(kind){
  const isSale=kind==='sale';
  $('#main').innerHTML=`<div class="row"><h2 style="flex:1;margin:0">${isSale?'فواتير البيع':'فواتير الشراء والاستلام'}</h2>
  <button class="btn fix" onclick="docForm('${kind}')">+ ${isSale?'فاتورة بيع':'استلام / شراء'}</button>
- ${isSale?`<button class="btn alt fix" onclick="docForm('ret')">مرتجع بيع</button>`:''}</div>
+ ${isSale?`<button class="btn alt fix" onclick="docForm('ret')">مرتجع بيع</button>`:''}
+ <button class="btn alt fix" onclick="printDocList('${kind}')">طباعة القائمة</button></div>
  ${docTable(S.docs.filter(d=>d.kind===kind||(isSale&&d.kind==='ret')).slice().reverse())}`;
 }
 function lineRow(kind){
@@ -212,7 +233,8 @@ function saveDoc(kind,print){
 function vTransfer(){
  $('#main').innerHTML=`<div class="row"><h2 style="flex:1;margin:0">التحويلات وأذون النقل</h2>
  <button class="btn fix" onclick="transferForm('transfer')">+ تحويل بين الأماكن</button>
- <button class="btn alt fix" onclick="transferForm('note')">+ إذن نقل</button></div>
+ <button class="btn alt fix" onclick="transferForm('note')">+ إذن نقل</button>
+ <button class="btn alt fix" onclick="printDocList('transfer')">طباعة القائمة</button></div>
  ${docTable(S.docs.filter(d=>d.kind==='transfer'||d.kind==='note').slice().reverse())}`;
 }
 function transferForm(kind){
@@ -263,7 +285,8 @@ function vParties(){
  <td><button class="btn alt sm" onclick="statement('${p.id}')">كشف حساب</button>
  <button class="btn alt sm" onclick="payForm('${p.id}')">دفعة</button></td></tr>`).join('')||'<tr><td colspan="4" class="empty">مفيش لسه</td></tr>'}</table>`;
  $('#main').innerHTML=`<div class="row"><button class="btn" onclick="partyForm('customer')">+ عميل جديد</button>
- <button class="btn alt" onclick="partyForm('supplier')">+ مورد جديد</button></div>
+ <button class="btn alt" onclick="partyForm('supplier')">+ مورد جديد</button>
+ <button class="btn alt fix" onclick="printParties()">طباعة الأرصدة</button></div>
  ${tbl('customer','العملاء')}${tbl('supplier','الموردين')}`;
 }
 function partyForm(type){
@@ -304,11 +327,31 @@ function statementRows(pid){
  for(const pay of S.payments)if(pay.party===pid)rows.push({date:pay.date,desc:(p?.type==='supplier'?'دفعة لمورد ':'تحصيل من عميل ')+pay.method,amt:paymentEffect(pid,pay.amount)});
  return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
+function statementSummary(pid){
+ const p=S.parties.find(x=>x.id===pid);let inv=0,pay=0;
+ for(const d of S.docs){if(d.party!==pid)continue;
+  if(d.kind==='sale'){inv+=docTotal(d);pay+=d.paid||0}
+  if(d.kind==='ret'){inv-=docTotal(d);pay-=d.paid||0}
+  if(d.kind==='purchase'){inv+=docTotal(d);pay+=d.paid||0}}
+ for(const x of S.payments)if(x.party===pid)pay+=x.amount;
+ return {opening:p?.opening||0,invoices:inv,payments:pay,final:balance(pid),type:p?.type};
+}
+function statementTableHTML(pid){
+ let run=0,debit=0,credit=0;
+ const rows=statementRows(pid).map(r=>{run+=r.amt;
+  if(r.amt>0)debit+=r.amt;else credit+=-r.amt;
+  return `<tr><td>${esc(r.date||'—')}</td><td>${esc(r.desc)}</td>
+  <td class="num">${r.amt>0?fmt(r.amt):'—'}</td><td class="num">${r.amt<0?fmt(-r.amt):'—'}</td>
+  <td class="num">${balanceLabel(run)}</td></tr>`}).join('');
+ return {rows,debit,credit};
+}
 function statement(pid){
- let run=0;
- const rows=statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${balanceLabel(run)}</td></tr>`}).join('');
+ const {rows,debit,credit}=statementTableHTML(pid);
  openSheet(`<h2>كشف حساب — ${esc(party(pid))}</h2>
- <table><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr>${rows||'<tr><td colspan="4" class="empty">مفيش حركات</td></tr>'}</table>
+ <table><tr><th>التاريخ</th><th>البيان</th><th>عليه (مدين)</th><th>ليه (دائن)</th><th>الرصيد</th></tr>
+ ${rows||'<tr><td colspan="5" class="empty">مفيش حركات</td></tr>'}
+ <tr><td colspan="2"><b>الإجمالي</b></td><td class="num"><b>${fmt(debit)}</b></td><td class="num"><b>${fmt(credit)}</b></td>
+ <td class="num"><b>${balanceLabel(balance(pid))}</b></td></tr></table>
  <div class="row" style="margin-top:14px"><button class="btn" onclick="printStatement('${pid}')">طباعة الكشف</button>
  <button class="btn alt" onclick="closeSheet()">قفل</button></div>`);
 }
@@ -319,7 +362,7 @@ function vAccounts(){
  <tr><td>الموردين (دائن)</td><td>${fmt(S.parties.filter(p=>p.type==='supplier').reduce((a,p)=>a+Math.max(0,-balance(p.id)),0))} ج</td></tr>
  <tr><td>إجمالي المبيعات</td><td>${fmt(S.docs.filter(d=>d.kind==='sale').reduce((a,d)=>a+docTotal(d),0))} ج</td></tr>
  <tr><td>إجمالي المشتريات</td><td>${fmt(S.docs.filter(d=>d.kind==='purchase').reduce((a,d)=>a+docTotal(d),0))} ج</td></tr></table>
- <h2>المدفوعات والتحصيل</h2>
+ <div class="row"><h2 style="flex:1">المدفوعات والتحصيل</h2><button class="btn alt fix" onclick="printPayments()">طباعة القائمة</button></div>
  ${S.payments.length?`<table><tr><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th></tr>
  ${S.payments.slice().reverse().map(p=>`<tr><td>${esc(p.date)}</td><td>${S.parties.find(x=>x.id===p.party)?.type==='supplier'?'دفعة لمورد':'تحصيل من عميل'}</td><td>${esc(party(p.party))}</td><td>${fmt(p.amount)} ج</td><td>${esc(p.method)}</td></tr>`).join('')}</table>`:'<div class="empty">مفيش دفعات لسه</div>'}`;
 }
@@ -361,49 +404,113 @@ function exportCSV(){
  const blob=new Blob(['\ufeff'+rows.map(r=>r.join(',')).join('\n')],{type:'text/csv'});
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='makhzany-items.csv';a.click();
 }
-function printHTML(html){$('#printArea').innerHTML=html;window.print()}
+function printHTML(html,title){$('#printArea').innerHTML=html;const t=document.title;if(title)document.title=title;window.print();document.title=t}
+const today=()=>new Date().toISOString().slice(0,10);
+function pHead(title){return `<div class="p-head"><div><div class="p-brand">📦 مخزني</div><div class="p-sub">إدارة المخازن والفروع</div></div>
+<div class="p-sub" style="text-align:left">تاريخ الطباعة<br><b>${today()}</b></div></div><div class="p-title">${title}</div>`}
+function pFoot(){return `<div class="p-foot">مخزني — إدارة المخازن والفروع • طُبع بتاريخ ${today()}</div>`}
+function pSign(a,b){return `<div class="p-sign"><div>${a}: ....................</div><div>${b}: ....................</div></div>`}
 function printDoc(id){
  const d=S.docs.find(x=>x.id===id);if(!d)return;
  const names={sale:'فاتورة بيع',purchase:'فاتورة شراء / إذن استلام',ret:'مرتجع بيع',transfer:'تحويل بين الأماكن',note:'إذن نقل'};
  const sub=d.lines.reduce((a,l)=>a+l.qty*l.price,0),total=docTotal(d),paid=d.paid||0,remain=total-paid;
+ const pieces=d.lines.reduce((a,l)=>a+l.qty,0);
  const partyObj=S.parties.find(x=>x.id===d.party);
  const paidLabel=d.kind==='purchase'?'المدفوع للمورد':d.kind==='ret'?'المبلغ المردود للعميل':'المحصل من العميل';
  const remainLabel=d.kind==='purchase'?'المتبقي للمورد':d.kind==='ret'?'صافي المرتجع بعد الرد':'المتبقي على العميل';
- printHTML(`<div dir="rtl" style="padding:20px;font-family:inherit">
- <h1 style="text-align:center;margin:0">📦 مخزني</h1>
- <h2 style="text-align:center;margin:6px 0 14px">${names[d.kind]}</h2>
- <table style="margin-bottom:12px"><tr><th>رقم المستند</th><td>${esc(d.no)}</td><th>التاريخ</th><td>${esc(d.date)}</td></tr>
+ const signs={sale:['توقيع البائع','توقيع العميل (المستلم)'],purchase:['توقيع المورد','توقيع المستلم (أمين المخزن)'],
+  ret:['توقيع العميل','توقيع المستلم'],transfer:['توقيع المرسل (أمين المخزن)','توقيع المستلم'],
+  note:['توقيع المرسل (أمين المخزن)','توقيع المستلم']}[d.kind];
+ printHTML(`${pHead(names[d.kind])}
+ <table><tr><th style="width:18%">رقم المستند</th><td class="num">${esc(d.no)}</td><th style="width:18%">التاريخ</th><td class="num">${esc(d.date)}</td></tr>
  ${d.kind==='transfer'||d.kind==='note'
   ?`<tr><th>من مكان</th><td>${esc(branch(d.from))}</td><th>إلى مكان</th><td>${esc(branch(d.to))}</td></tr>
     ${d.driver||d.car?`<tr><th>السائق</th><td>${esc(d.driver||'—')}</td><th>السيارة</th><td>${esc(d.car||'—')}</td></tr>`:''}`
   :`<tr><th>${d.kind==='purchase'?'المورد':'العميل'}</th><td>${esc(party(d.party))}</td><th>المكان</th><td>${esc(branch(d.branch))}</td></tr>
-    ${partyObj?.phone||partyObj?.address?`<tr><th>الهاتف</th><td>${esc(partyObj.phone||'—')}</td><th>العنوان</th><td>${esc(partyObj.address||'—')}</td></tr>`:''}`}
+    <tr><th>الهاتف</th><td class="num">${esc(partyObj?.phone||'—')}</td><th>العنوان</th><td>${esc(partyObj?.address||'—')}</td></tr>`}
  </table>
- <table><tr><th>الكود</th><th>الصنف</th><th>مقاس</th><th>لون</th><th>كمية</th><th>سعر</th><th>إجمالي السطر</th></tr>
- ${d.lines.map(l=>`<tr><td>${esc(item(l.item)?.code||'')}</td><td>${esc(item(l.item)?.name||'')}</td><td>${esc(l.size||'—')}</td><td>${esc(l.color||'—')}</td><td>${fmt(l.qty)}</td><td>${fmt(l.price)} ج</td><td>${fmt(l.qty*l.price)} ج</td></tr>`).join('')}</table>
- <table style="width:55%;margin:14px auto 0 0">
- <tr><td>إجمالي الأصناف</td><td>${fmt(sub)} ج</td></tr>
- <tr><td>الخصم</td><td>${fmt(d.discount||0)} ج</td></tr>
- <tr><td><b>الإجمالي المستحق</b></td><td><b>${fmt(total)} ج</b></td></tr>
- ${d.kind==='transfer'||d.kind==='note'?'':`<tr><td>${paidLabel}</td><td>${fmt(paid)} ج</td></tr>
- <tr><td><b>${remainLabel}</b></td><td><b>${fmt(remain)} ج</b></td></tr>`}
+ <table><thead><tr><th>الكود</th><th>الصنف</th><th>مقاس</th><th>لون</th><th>كمية</th><th>سعر الوحدة</th><th>إجمالي السطر</th></tr></thead>
+ <tbody>${d.lines.map(l=>`<tr><td class="num">${esc(item(l.item)?.code||'')}</td><td>${esc(item(l.item)?.name||'')}</td><td>${esc(l.size||'—')}</td><td>${esc(l.color||'—')}</td><td class="num">${fmt(l.qty)}</td><td class="num">${fmt(l.price)} ج</td><td class="num">${fmt(l.qty*l.price)} ج</td></tr>`).join('')}</tbody></table>
+ <table class="p-totals">
+ <tr><td>إجمالي الكمية</td><td class="num">${fmt(pieces)} قطعة</td></tr>
+ <tr><td>إجمالي الأصناف</td><td class="num">${fmt(sub)} ج</td></tr>
+ ${d.discount?`<tr><td>الخصم</td><td class="num">${fmt(d.discount)} ج</td></tr>`:''}
+ <tr><td><b>الإجمالي المستحق</b></td><td class="num"><b>${fmt(total)} ج</b></td></tr>
+ ${d.kind==='transfer'||d.kind==='note'?'':`<tr><td>${paidLabel}</td><td class="num">${fmt(paid)} ج</td></tr>
+ <tr class="p-final"><td>${remainLabel}</td><td class="num">${fmt(remain)} ج</td></tr>`}
  </table>
  ${d.reason?`<p>سبب الإرجاع: ${esc(d.reason)}</p>`:''}
  ${d.note?`<p>ملاحظات: ${esc(d.note)}</p>`:''}
- <p style="margin-top:40px">التوقيع: ....................&nbsp;&nbsp;&nbsp; المستلم: ....................</p></div>`);
+ ${pSign(signs[0],signs[1])}${pFoot()}`,names[d.kind]+' '+d.no);
 }
 function printStatement(pid){
- let run=0;
- printHTML(`<div dir="rtl" style="padding:20px"><h1 style="text-align:center">📦 مخزني</h1>
- <h2 style="text-align:center">كشف حساب — ${esc(party(pid))}</h2>
- <table><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr>
- ${statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${balanceLabel(run)}</td></tr>`}).join('')}</table>
- <p><b>الرصيد النهائي: ${balanceLabel(balance(pid))}</b></p></div>`);
+ const p=S.parties.find(x=>x.id===pid),sum=statementSummary(pid),{rows,debit,credit}=statementTableHTML(pid);
+ const typeLabel=sum.type==='supplier'?'مورد':'عميل';
+ printHTML(`${pHead('كشف حساب '+typeLabel)}
+ <table><tr><th style="width:18%">اسم ${typeLabel==='مورد'?'المورد':'العميل'}</th><td>${esc(party(pid))}</td>
+ <th style="width:18%">تاريخ الكشف</th><td class="num">${today()}</td></tr>
+ <tr><th>الهاتف</th><td class="num">${esc(p?.phone||'—')}</td><th>العنوان</th><td>${esc(p?.address||'—')}</td></tr></table>
+ <table><thead><tr><th>التاريخ</th><th>البيان</th><th>عليه (مدين)</th><th>ليه (دائن)</th><th>الرصيد الجاري</th></tr></thead>
+ <tbody>${rows||'<tr><td colspan="5" style="text-align:center">مفيش حركات</td></tr>'}
+ <tr><td colspan="2"><b>الإجمالي</b></td><td class="num"><b>${fmt(debit)} ج</b></td>
+ <td class="num"><b>${fmt(credit)} ج</b></td><td class="num"><b>${balanceLabel(sum.final)}</b></td></tr></tbody></table>
+ <table class="p-totals">
+ ${sum.opening?`<tr><td>رصيد افتتاحي</td><td class="num">${balanceLabel(sum.opening)}</td></tr>`:''}
+ <tr><td>إجمالي الفواتير${sum.type==='customer'?' (صافي بعد المرتجع)':''}</td><td class="num">${fmt(sum.invoices)} ج</td></tr>
+ <tr><td>${sum.type==='supplier'?'إجمالي الدفعات للمورد':'إجمالي التحصيل من العميل'}</td><td class="num">${fmt(sum.payments)} ج</td></tr>
+ <tr class="p-final"><td>الرصيد النهائي</td><td class="num">${balanceLabel(sum.final)}</td></tr>
+ </table>
+ ${pSign('توقيع المحاسب','توقيع '+typeLabel)}${pFoot()}`,'كشف حساب — '+party(pid));
 }
 function printInventory(){
- printHTML(`<div dir="rtl" style="padding:20px"><h1 style="text-align:center">📦 مخزني — جرد المخزون</h1>
- <table><tr><th>الكود</th><th>الصنف</th><th>الرصيد</th><th>التكلفة</th><th>القيمة</th></tr>
- ${S.items.map(i=>`<tr><td>${esc(i.code)}</td><td>${esc(i.name)}</td><td>${fmt(itemTotal(i.id))}</td><td>${fmt(i.buy)}</td><td>${fmt(itemTotal(i.id)*(i.buy||0))}</td></tr>`).join('')}</table></div>`);
+ const pieces=S.items.reduce((a,i)=>a+itemTotal(i.id),0);
+ const value=S.items.reduce((a,i)=>a+itemTotal(i.id)*(i.buy||0),0);
+ printHTML(`${pHead('جرد المخزون')}
+ <table><thead><tr><th>الكود</th><th>الصنف</th><th>البراند</th><th>الرصيد (قطعة)</th><th>سعر التكلفة</th><th>القيمة</th></tr></thead>
+ <tbody>${S.items.map(i=>`<tr><td class="num">${esc(i.code)}</td><td>${esc(i.name)}</td><td>${esc(i.brand||'—')}</td><td class="num">${fmt(itemTotal(i.id))}</td><td class="num">${fmt(i.buy)} ج</td><td class="num">${fmt(itemTotal(i.id)*(i.buy||0))} ج</td></tr>`).join('')||'<tr><td colspan="6" style="text-align:center">مفيش أصناف</td></tr>'}
+ <tr><td colspan="3"><b>الإجمالي</b></td><td class="num"><b>${fmt(pieces)} قطعة</b></td><td></td><td class="num"><b>${fmt(value)} ج</b></td></tr></tbody></table>
+ ${pSign('توقيع أمين المخزن','توقيع المراجع')}${pFoot()}`,'جرد المخزون');
+}
+function printDocList(kind){
+ const isSale=kind==='sale',isTransfer=kind==='transfer';
+ const docs=S.docs.filter(d=>isTransfer?(d.kind==='transfer'||d.kind==='note'):(d.kind===kind||(isSale&&d.kind==='ret'))).slice().reverse();
+ const names={sale:'فاتورة بيع',purchase:'فاتورة شراء',ret:'مرتجع بيع',transfer:'تحويل',note:'إذن نقل'};
+ const title=isTransfer?'قائمة التحويلات وأذون النقل':isSale?'قائمة فواتير البيع والمرتجعات':'قائمة فواتير الشراء والاستلام';
+ const tot=docs.reduce((a,d)=>a+docTotal(d),0),paid=docs.reduce((a,d)=>a+(d.paid||0),0);
+ printHTML(`${pHead(title)}
+ <table><thead><tr><th>رقم المستند</th><th>النوع</th><th>التاريخ</th><th>${isTransfer?'من ← إلى':'الجهة / المكان'}</th><th>الإجمالي</th>${isTransfer?'':'<th>المدفوع</th><th>المتبقي</th>'}</tr></thead>
+ <tbody>${docs.map(d=>`<tr><td class="num">${esc(d.no)}</td><td>${names[d.kind]}</td><td class="num">${esc(d.date)}</td>
+ <td>${isTransfer?esc(branch(d.from))+' ← '+esc(branch(d.to)):esc(party(d.party))+' • '+esc(branch(d.branch))}</td>
+ <td class="num">${fmt(docTotal(d))} ج</td>${isTransfer?'':`<td class="num">${fmt(d.paid||0)} ج</td><td class="num">${fmt(docTotal(d)-(d.paid||0))} ج</td>`}</tr>`).join('')
+ ||`<tr><td colspan="${isTransfer?5:7}" style="text-align:center">مفيش مستندات</td></tr>`}
+ <tr><td colspan="4"><b>الإجمالي (${fmt(docs.length)} مستند)</b></td><td class="num"><b>${fmt(tot)} ج</b></td>
+ ${isTransfer?'':`<td class="num"><b>${fmt(paid)} ج</b></td><td class="num"><b>${fmt(tot-paid)} ج</b></td>`}</tr></tbody></table>
+ ${pSign('توقيع المحاسب','توقيع المراجع')}${pFoot()}`,title);
+}
+function printParties(){
+ const tbl=(type,title)=>{const list=S.parties.filter(p=>p.type===type);
+  const owed=list.reduce((a,p)=>a+Math.max(0,balance(p.id)),0),due=list.reduce((a,p)=>a+Math.max(0,-balance(p.id)),0);
+  return `<div class="p-title" style="font-size:17px;text-align:right">${title}</div>
+  <table><thead><tr><th>الاسم</th><th>الهاتف</th><th>العنوان</th><th>الرصيد</th></tr></thead>
+  <tbody>${list.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${esc(p.phone||'—')}</td><td>${esc(p.address||'—')}</td><td class="num">${balanceLabel(balance(p.id))}</td></tr>`).join('')
+  ||'<tr><td colspan="4" style="text-align:center">مفيش لسه</td></tr>'}
+  <tr><td colspan="3"><b>الإجمالي</b></td><td class="num"><b>${fmt(owed)} ج عليه / ${fmt(due)} ج ليه</b></td></tr></tbody></table>`};
+ printHTML(`${pHead('أرصدة العملاء والموردين')}${tbl('customer','العملاء')}${tbl('supplier','الموردين')}
+ ${pSign('توقيع المحاسب','توقيع المراجع')}${pFoot()}`,'أرصدة العملاء والموردين');
+}
+function printPayments(){
+ const list=S.payments.slice().reverse();
+ const out=list.filter(p=>S.parties.find(x=>x.id===p.party)?.type==='supplier').reduce((a,p)=>a+p.amount,0);
+ const inn=list.filter(p=>S.parties.find(x=>x.id===p.party)?.type!=='supplier').reduce((a,p)=>a+p.amount,0);
+ printHTML(`${pHead('قائمة المدفوعات والتحصيل')}
+ <table><thead><tr><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th><th>ملاحظات</th></tr></thead>
+ <tbody>${list.map(p=>`<tr><td class="num">${esc(p.date)}</td>
+ <td>${S.parties.find(x=>x.id===p.party)?.type==='supplier'?'دفعة لمورد':'تحصيل من عميل'}</td>
+ <td>${esc(party(p.party))}</td><td class="num">${fmt(p.amount)} ج</td><td>${esc(p.method)}</td><td>${esc(p.note||'—')}</td></tr>`).join('')
+ ||'<tr><td colspan="6" style="text-align:center">مفيش دفعات لسه</td></tr>'}</tbody></table>
+ <table class="p-totals"><tr><td>إجمالي الدفعات للموردين</td><td class="num">${fmt(out)} ج</td></tr>
+ <tr><td>إجمالي التحصيل من العملاء</td><td class="num">${fmt(inn)} ج</td></tr></table>
+ ${pSign('توقيع المحاسب','توقيع المراجع')}${pFoot()}`,'المدفوعات والتحصيل');
 }
 nav();render();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
