@@ -240,15 +240,22 @@ function saveTransfer(kind,print){
  lines.forEach(l=>{addStock(from,l.item,l.size,l.color,-l.qty);addStock(to,l.item,l.size,l.color,l.qty)});
  S.docs.push(d);save();closeSheet();render();if(print)printDoc(d.id);
 }
+// إشارة الرصيد: موجب = عليه (مديونية عميل)، سالب = ليه (مستحق لمورد)
+function paymentEffect(pid,amount){
+ const p=S.parties.find(x=>x.id===pid);
+ // تحصيل من عميل يقلل مديونيته، ودفعة لمورد تقلل المستحق له
+ return p?.type==='supplier'?amount:-amount;
+}
 function balance(pid){
  const p=S.parties.find(x=>x.id===pid);let b=p?.opening||0;
  for(const d of S.docs){if(d.party!==pid)continue;
   if(d.kind==='sale')b+=docTotal(d)-(d.paid||0);
   if(d.kind==='purchase')b-=docTotal(d)-(d.paid||0);
   if(d.kind==='ret')b-=docTotal(d)-(d.paid||0);}
- for(const pay of S.payments)if(pay.party===pid)b-=pay.amount;
+ for(const pay of S.payments)if(pay.party===pid)b+=paymentEffect(pid,pay.amount);
  return b;
 }
+function balanceLabel(b){return fmt(Math.abs(b))+' ج '+(b>0?'عليه':b<0?'ليه':'مسدد')}
 function vParties(){
  const tbl=(type,title)=>`<h2>${title}</h2><table><tr><th>الاسم</th><th>الهاتف</th><th>الرصيد</th><th></th></tr>
  ${S.parties.filter(p=>p.type===type).map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.phone||'')}</td>
@@ -273,7 +280,9 @@ function saveParty(type){
  save();closeSheet();render();
 }
 function payForm(pid){
- openSheet(`<h2>دفعة / تحصيل — ${esc(party(pid))}</h2>
+ const p=S.parties.find(x=>x.id===pid);
+ openSheet(`<h2>${p?.type==='supplier'?'دفعة لمورد':'تحصيل من عميل'} — ${esc(party(pid))}</h2>
+ <p class="mut">الرصيد الحالي: ${balanceLabel(balance(pid))}</p>
  <label>المبلغ</label><input id="pay_amt" type="number">
  <label>طريقة الدفع</label><select id="pay_method"><option>نقدي</option><option>تحويل</option><option>شيك</option></select>
  <label>التاريخ</label><input id="pay_date" type="date" value="${new Date().toISOString().slice(0,10)}">
@@ -292,12 +301,12 @@ function statementRows(pid){
  for(const d of S.docs){if(d.party!==pid)continue;
   const names={sale:'فاتورة بيع',purchase:'فاتورة شراء',ret:'مرتجع بيع'};
   if(names[d.kind])rows.push({date:d.date,desc:names[d.kind]+' '+d.no,amt:(d.kind==='sale'?1:-1)*(docTotal(d)-(d.paid||0))});}
- for(const pay of S.payments)if(pay.party===pid)rows.push({date:pay.date,desc:'دفعة '+pay.method,amt:-pay.amount});
+ for(const pay of S.payments)if(pay.party===pid)rows.push({date:pay.date,desc:(p?.type==='supplier'?'دفعة لمورد ':'تحصيل من عميل ')+pay.method,amt:paymentEffect(pid,pay.amount)});
  return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
 function statement(pid){
  let run=0;
- const rows=statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${fmt(run)}</td></tr>`}).join('');
+ const rows=statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${balanceLabel(run)}</td></tr>`}).join('');
  openSheet(`<h2>كشف حساب — ${esc(party(pid))}</h2>
  <table><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr>${rows||'<tr><td colspan="4" class="empty">مفيش حركات</td></tr>'}</table>
  <div class="row" style="margin-top:14px"><button class="btn" onclick="printStatement('${pid}')">طباعة الكشف</button>
@@ -311,8 +320,8 @@ function vAccounts(){
  <tr><td>إجمالي المبيعات</td><td>${fmt(S.docs.filter(d=>d.kind==='sale').reduce((a,d)=>a+docTotal(d),0))} ج</td></tr>
  <tr><td>إجمالي المشتريات</td><td>${fmt(S.docs.filter(d=>d.kind==='purchase').reduce((a,d)=>a+docTotal(d),0))} ج</td></tr></table>
  <h2>المدفوعات والتحصيل</h2>
- ${S.payments.length?`<table><tr><th>التاريخ</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th></tr>
- ${S.payments.slice().reverse().map(p=>`<tr><td>${esc(p.date)}</td><td>${esc(party(p.party))}</td><td>${fmt(p.amount)} ج</td><td>${esc(p.method)}</td></tr>`).join('')}</table>`:'<div class="empty">مفيش دفعات لسه</div>'}`;
+ ${S.payments.length?`<table><tr><th>التاريخ</th><th>النوع</th><th>الجهة</th><th>المبلغ</th><th>الطريقة</th></tr>
+ ${S.payments.slice().reverse().map(p=>`<tr><td>${esc(p.date)}</td><td>${S.parties.find(x=>x.id===p.party)?.type==='supplier'?'دفعة لمورد':'تحصيل من عميل'}</td><td>${esc(party(p.party))}</td><td>${fmt(p.amount)} ج</td><td>${esc(p.method)}</td></tr>`).join('')}</table>`:'<div class="empty">مفيش دفعات لسه</div>'}`;
 }
 function vReports(){
  const sold={};S.docs.filter(d=>d.kind==='sale').forEach(d=>d.lines.forEach(l=>sold[l.item]=(sold[l.item]||0)+l.qty));
@@ -356,14 +365,30 @@ function printHTML(html){$('#printArea').innerHTML=html;window.print()}
 function printDoc(id){
  const d=S.docs.find(x=>x.id===id);if(!d)return;
  const names={sale:'فاتورة بيع',purchase:'فاتورة شراء / إذن استلام',ret:'مرتجع بيع',transfer:'تحويل بين الأماكن',note:'إذن نقل'};
- printHTML(`<div dir="rtl" style="padding:20px">
- <h1 style="text-align:center">📦 مخزني</h1><h2 style="text-align:center">${names[d.kind]} ${esc(d.no)}</h2>
- <p>التاريخ: ${esc(d.date)}<br>
- ${d.kind==='transfer'||d.kind==='note'?`من: ${esc(branch(d.from))} — إلى: ${esc(branch(d.to))}${d.driver?`<br>السائق: ${esc(d.driver)} — السيارة: ${esc(d.car)}`:''}`
- :`الجهة: ${esc(party(d.party))} — المكان: ${esc(branch(d.branch))}`}</p>
- <table><tr><th>الكود</th><th>الصنف</th><th>مقاس</th><th>لون</th><th>كمية</th><th>سعر</th><th>إجمالي</th></tr>
- ${d.lines.map(l=>`<tr><td>${esc(item(l.item)?.code||'')}</td><td>${esc(item(l.item)?.name||'')}</td><td>${esc(l.size)}</td><td>${esc(l.color)}</td><td>${fmt(l.qty)}</td><td>${fmt(l.price)}</td><td>${fmt(l.qty*l.price)}</td></tr>`).join('')}</table>
- <p>الخصم: ${fmt(d.discount)} ج<br><b>الإجمالي: ${fmt(docTotal(d))} ج</b><br>المدفوع: ${fmt(d.paid)} ج — المتبقي: ${fmt(docTotal(d)-(d.paid||0))} ج</p>
+ const sub=d.lines.reduce((a,l)=>a+l.qty*l.price,0),total=docTotal(d),paid=d.paid||0,remain=total-paid;
+ const partyObj=S.parties.find(x=>x.id===d.party);
+ const paidLabel=d.kind==='purchase'?'المدفوع للمورد':d.kind==='ret'?'المبلغ المردود للعميل':'المحصل من العميل';
+ const remainLabel=d.kind==='purchase'?'المتبقي للمورد':d.kind==='ret'?'صافي المرتجع بعد الرد':'المتبقي على العميل';
+ printHTML(`<div dir="rtl" style="padding:20px;font-family:inherit">
+ <h1 style="text-align:center;margin:0">📦 مخزني</h1>
+ <h2 style="text-align:center;margin:6px 0 14px">${names[d.kind]}</h2>
+ <table style="margin-bottom:12px"><tr><th>رقم المستند</th><td>${esc(d.no)}</td><th>التاريخ</th><td>${esc(d.date)}</td></tr>
+ ${d.kind==='transfer'||d.kind==='note'
+  ?`<tr><th>من مكان</th><td>${esc(branch(d.from))}</td><th>إلى مكان</th><td>${esc(branch(d.to))}</td></tr>
+    ${d.driver||d.car?`<tr><th>السائق</th><td>${esc(d.driver||'—')}</td><th>السيارة</th><td>${esc(d.car||'—')}</td></tr>`:''}`
+  :`<tr><th>${d.kind==='purchase'?'المورد':'العميل'}</th><td>${esc(party(d.party))}</td><th>المكان</th><td>${esc(branch(d.branch))}</td></tr>
+    ${partyObj?.phone||partyObj?.address?`<tr><th>الهاتف</th><td>${esc(partyObj.phone||'—')}</td><th>العنوان</th><td>${esc(partyObj.address||'—')}</td></tr>`:''}`}
+ </table>
+ <table><tr><th>الكود</th><th>الصنف</th><th>مقاس</th><th>لون</th><th>كمية</th><th>سعر</th><th>إجمالي السطر</th></tr>
+ ${d.lines.map(l=>`<tr><td>${esc(item(l.item)?.code||'')}</td><td>${esc(item(l.item)?.name||'')}</td><td>${esc(l.size||'—')}</td><td>${esc(l.color||'—')}</td><td>${fmt(l.qty)}</td><td>${fmt(l.price)} ج</td><td>${fmt(l.qty*l.price)} ج</td></tr>`).join('')}</table>
+ <table style="width:55%;margin:14px auto 0 0">
+ <tr><td>إجمالي الأصناف</td><td>${fmt(sub)} ج</td></tr>
+ <tr><td>الخصم</td><td>${fmt(d.discount||0)} ج</td></tr>
+ <tr><td><b>الإجمالي المستحق</b></td><td><b>${fmt(total)} ج</b></td></tr>
+ ${d.kind==='transfer'||d.kind==='note'?'':`<tr><td>${paidLabel}</td><td>${fmt(paid)} ج</td></tr>
+ <tr><td><b>${remainLabel}</b></td><td><b>${fmt(remain)} ج</b></td></tr>`}
+ </table>
+ ${d.reason?`<p>سبب الإرجاع: ${esc(d.reason)}</p>`:''}
  ${d.note?`<p>ملاحظات: ${esc(d.note)}</p>`:''}
  <p style="margin-top:40px">التوقيع: ....................&nbsp;&nbsp;&nbsp; المستلم: ....................</p></div>`);
 }
@@ -372,8 +397,8 @@ function printStatement(pid){
  printHTML(`<div dir="rtl" style="padding:20px"><h1 style="text-align:center">📦 مخزني</h1>
  <h2 style="text-align:center">كشف حساب — ${esc(party(pid))}</h2>
  <table><tr><th>التاريخ</th><th>البيان</th><th>المبلغ</th><th>الرصيد</th></tr>
- ${statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${fmt(run)}</td></tr>`}).join('')}</table>
- <p><b>الرصيد النهائي: ${fmt(balance(pid))} ج</b></p></div>`);
+ ${statementRows(pid).map(r=>{run+=r.amt;return `<tr><td>${esc(r.date)}</td><td>${esc(r.desc)}</td><td>${fmt(r.amt)}</td><td>${balanceLabel(run)}</td></tr>`}).join('')}</table>
+ <p><b>الرصيد النهائي: ${balanceLabel(balance(pid))}</b></p></div>`);
 }
 function printInventory(){
  printHTML(`<div dir="rtl" style="padding:20px"><h1 style="text-align:center">📦 مخزني — جرد المخزون</h1>
